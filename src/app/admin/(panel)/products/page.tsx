@@ -7,7 +7,6 @@ import {
   LOW_STOCK_THRESHOLD,
   PRODUCTS_PAGE_SIZE,
   getAdminProducts,
-  getLowStockSizes,
   getProductCategories,
   parseProductQuery,
   queryProducts,
@@ -39,12 +38,10 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
 
   const units = all.reduce((total, product) => total + product.totalStock, 0);
   const stockValue = all.reduce((total, product) => total + product.totalStock * product.pricePaise, 0);
-  const restock = getLowStockSizes().length;
   const stats = [
     { label: "Products", value: formatNumber(all.length), hint: `${categories.length} categories` },
     { label: "Units in stock", value: formatNumber(units), hint: "Across every size" },
     { label: "Stock value", value: formatMoney(stockValue, { compact: true }), hint: "At selling price" },
-    { label: "Sizes to restock", value: formatNumber(restock), hint: `${LOW_STOCK_THRESHOLD} or fewer left`, alert: restock > 0 },
   ];
 
   const rows: ProductRow[] = result.items.map((product) => ({
@@ -81,7 +78,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
         }
       />
 
-      <dl className={cn("adm-rise grid grid-cols-2 lg:grid-cols-4", TILE_CLASS)} style={{ "--adm-delay": "60ms" } as CSSProperties}>
+      <dl className={cn("adm-rise grid grid-cols-2 lg:grid-cols-3", TILE_CLASS)} style={{ "--adm-delay": "60ms" } as CSSProperties}>
         {stats.map((stat, index) => (
           <div
             key={stat.label}
@@ -93,7 +90,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
             )}
           >
             <dt className="text-[12.5px] text-adm-ink-soft">{stat.label}</dt>
-            <dd className={cn("mt-1 text-[22px] leading-tight font-semibold tracking-[-0.02em] tabular-nums", stat.alert && "text-adm-warning")}>{stat.value}</dd>
+            <dd className="mt-1 text-[22px] leading-tight font-semibold tracking-[-0.02em] tabular-nums">{stat.value}</dd>
             <dd className="mt-0.5 text-[12px] text-adm-ink-faint">{stat.hint}</dd>
           </div>
         ))}

@@ -54,17 +54,6 @@ function SizeChips({ stock, threshold }: { stock: Record<string, number>; thresh
   );
 }
 
-function StockCell({ product, threshold }: { product: ProductRow; threshold: number }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className={cn("text-[13px] tabular-nums", product.stockState === "out" ? "font-medium text-adm-danger" : "text-adm-ink")}>
-        {product.stockState === "out" ? "Out of stock" : `${product.totalStock} in stock`}
-      </span>
-      <SizeChips stock={product.stock} threshold={threshold} />
-    </div>
-  );
-}
-
 function Price({ product }: { product: ProductRow }) {
   const onOffer = product.mrpPaise && product.mrpPaise > product.pricePaise;
   return (
@@ -73,12 +62,6 @@ function Price({ product }: { product: ProductRow }) {
       {onOffer ? <span className="text-[12px] text-adm-ink-faint tabular-nums line-through">{formatMoney(product.mrpPaise!)}</span> : null}
     </span>
   );
-}
-
-function updatedLabel(days: number) {
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return `${days} days ago`;
 }
 
 function RowMenu({ product, onAction }: { product: ProductRow; onAction: (ids: string[], action: BulkAction) => void }) {
@@ -236,10 +219,8 @@ export function ProductsTable({ products, threshold, emptyAction }: { products: 
               </th>
               <th scope="col" className="py-2.5 pr-3 font-medium">Product</th>
               <th scope="col" className="px-3 py-2.5 font-medium">Status</th>
-              <th scope="col" className="px-3 py-2.5 font-medium">Inventory</th>
               <th scope="col" className="hidden px-3 py-2.5 font-medium xl:table-cell">Category</th>
               <th scope="col" className="px-3 py-2.5 text-right font-medium">Price</th>
-              <th scope="col" className="hidden px-3 py-2.5 font-medium lg:table-cell">Updated</th>
               <th scope="col" className="w-12 py-2.5 pr-4 pl-1">
                 <span className="sr-only">Actions</span>
               </th>
@@ -269,14 +250,10 @@ export function ProductsTable({ products, threshold, emptyAction }: { products: 
                   <td className="px-3 py-3">
                     <ProductStatusBadge status={product.status} />
                   </td>
-                  <td className="px-3 py-3">
-                    <StockCell product={product} threshold={threshold} />
-                  </td>
                   <td className="hidden px-3 py-3 text-adm-ink-soft xl:table-cell">{product.categoryName}</td>
                   <td className="px-3 py-3 text-right">
                     <Price product={product} />
                   </td>
-                  <td className="hidden px-3 py-3 text-[12.5px] whitespace-nowrap text-adm-ink-faint lg:table-cell">{updatedLabel(product.updatedDaysAgo)}</td>
                   <td className="py-3 pr-4 pl-1">
                     <RowMenu product={product} onAction={run} />
                   </td>
