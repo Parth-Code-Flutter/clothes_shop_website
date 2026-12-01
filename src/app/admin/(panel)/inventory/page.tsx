@@ -3,9 +3,11 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { requireAdmin } from "@/features/admin/auth/dal";
-import { INVENTORY_PAGE_SIZE, getInventoryStats, parseInventoryQuery, queryInventory, type InventoryView } from "@/features/admin/data/inventory";
+import { INVENTORY_PAGE_SIZE, getInventory, getInventoryHistory, getInventoryStats, parseInventoryQuery, queryInventory, type InventoryView } from "@/features/admin/data/inventory";
 import { LOW_STOCK_THRESHOLD, getProductCategories } from "@/features/admin/data/products";
+import { AddStockButton } from "@/features/admin/components/inventory/add-stock-dialog";
 import { InventoryFilters } from "@/features/admin/components/inventory/inventory-filters";
+import { InventoryHistory } from "@/features/admin/components/inventory/inventory-history";
 import { InventoryTable, type InventoryRow } from "@/features/admin/components/inventory/inventory-table";
 import { PageHeader, PageLink, TILE_CLASS, buttonClass } from "@/features/admin/components/ui";
 import { formatMoney, formatNumber } from "@/features/admin/lib/format";
@@ -28,6 +30,14 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
   const result = queryInventory(query, now);
   const stats = getInventoryStats(now);
   const categories = getProductCategories();
+  const stockProducts = getInventory(now).map((item) => ({
+    id: item.id,
+    name: item.name,
+    sku: item.sku,
+    sizes: item.sizes,
+    stock: item.stock,
+  }));
+  const history = getInventoryHistory(now);
 
   const tiles = [
     { label: "Units in stock", value: formatNumber(stats.units), hint: `${formatNumber(stats.sold7d)} sold in the last 7 days` },
@@ -42,6 +52,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
     sku: item.sku,
     image: item.image,
     categoryName: item.categoryName,
+    pricePaise: item.pricePaise,
     sizes: item.sizes,
     stock: item.stock,
     sold7d: item.sold7d,
@@ -55,7 +66,11 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
-      <PageHeader title="Inventory" description="Stock for every size. Type a new count and save; red sizes are sold out, amber ones are running low." />
+      <PageHeader
+        title="Inventory"
+        description="Stock for every size. Add a delivery, edit a count, or remove a history entry. Red sizes are sold out, amber ones are running low."
+        actions={<AddStockButton products={stockProducts} />}
+      />
 
       <dl className={cn("adm-rise grid grid-cols-2 lg:grid-cols-4", TILE_CLASS)} style={{ "--adm-delay": "60ms" } as CSSProperties}>
         {tiles.map((tile, index) => {
@@ -154,6 +169,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/admin/
           </footer>
         ) : null}
       </section>
+
+      <InventoryHistory entries={history} />
     </div>
   );
 }

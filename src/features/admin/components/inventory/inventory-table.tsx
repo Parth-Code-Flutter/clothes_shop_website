@@ -2,11 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Boxes, Loader2 } from "lucide-react";
 import { saveStockAction } from "@/features/admin/inventory/actions";
 import { useToast } from "@/features/admin/components/admin-toast";
 import { buttonClass } from "@/features/admin/components/ui";
+import { formatMoney } from "@/features/admin/lib/format";
 import { cn } from "@/lib/utils";
 
 export type InventoryRow = {
@@ -15,6 +18,7 @@ export type InventoryRow = {
   sku: string;
   image: string;
   categoryName: string;
+  pricePaise: number;
   sizes: string[];
   stock: Record<string, number>;
   sold7d: Record<string, number>;
@@ -87,13 +91,32 @@ function SizeInput({
   );
 }
 
+function AdminPortal({ children }: { children: ReactNode }) {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setNode(document.querySelector("[data-admin]") ?? document.body);
+  }, []);
+  if (!node) return null;
+  return createPortal(children, node);
+}
+
+function openHistory(productId: string) {
+  window.dispatchEvent(new CustomEvent("hb-inventory-history", { detail: productId }));
+}
+
 export function InventoryTable({ rows, threshold, emptyAction }: { rows: InventoryRow[]; threshold: number; emptyAction: ReactNode }) {
-  /** Values accepted by the last save; they stand in for the server until stock is persisted. */
+  const router = useRouter();
+  /** Holds the saved count until the refreshed row arrives with the same stock. */
   const [saved, setSaved] = useState<Record<string, number>>({});
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [toast, showToast] = useToast();
+  const rowsKey = rows.map((row) => `${row.id}:${row.sizes.map((size) => row.stock[size] ?? 0).join(",")}`).join("|");
+
+  useEffect(() => {
+    setSaved({});
+  }, [rowsKey]);
 
   const originalOf = (row: InventoryRow, size: string) => saved[keyOf(row.id, size)] ?? row.stock[size] ?? 0;
   const known = new Map(rows.flatMap((row) => row.sizes.map((size) => [keyOf(row.id, size), originalOf(row, size)] as const)));
@@ -134,6 +157,7 @@ export function InventoryTable({ rows, threshold, emptyAction }: { rows: Invento
       setSaved((current) => ({ ...current, ...Object.fromEntries(payload.map((change) => [keyOf(change.productId, change.size), change.stock])) }));
       setEdits({});
       showToast(result.message, result.persisted ? "success" : "info");
+      router.refresh();
     });
   };
 
@@ -183,6 +207,7 @@ export function InventoryTable({ rows, threshold, emptyAction }: { rows: Invento
           <thead>
             <tr className="border-b border-adm-line text-[12px] text-adm-ink-faint">
               <th scope="col" className="py-2.5 pr-3 pl-5 font-medium">Product</th>
+              <th scope="col" className="px-3 py-2.5 text-right font-medium">Price</th>
               <th scope="col" className="px-3 py-2.5 font-medium">Stock by size</th>
               <th scope="col" className="px-3 py-2.5 text-right font-medium">Total</th>
               <th scope="col" className="hidden px-3 py-2.5 text-right font-medium lg:table-cell">Sold, 7 days</th>
@@ -193,18 +218,24 @@ export function InventoryTable({ rows, threshold, emptyAction }: { rows: Invento
             {rows.map((row) => (
               <tr key={row.id} className="transition-colors hover:bg-adm-surface-muted/40">
                 <td className="py-3 pr-3 pl-5">
-                  <Link href={`/admin/products/${row.id}`} className="group flex items-center gap-3">
-                    <span className="relative size-11 shrink-0 overflow-hidden rounded-lg border border-adm-line bg-adm-surface-muted">
+                  <div className="flex items-center gap-3">
+                    <Link href={`/admin/products/${row.id}`} className="relative size-11 shrink-0 overflow-hidden rounded-lg border border-adm-line bg-adm-surface-muted">
                       <Image src={row.image} alt="" fill sizes="44px" className="object-cover" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block max-w-[260px] truncate font-medium text-adm-ink group-hover:text-adm-accent">{row.name}</span>
+                    </Link>
+                    <div className="min-w-0">
+                      <Link href={`/admin/products/${row.id}`} className="block max-w-[260px] truncate font-medium text-adm-ink hover:text-adm-accent">
+                        {row.name}
+                      </Link>
                       <span className="block text-[12px] text-adm-ink-faint">
                         {row.sku} · {row.categoryName}
                       </span>
-                    </span>
-                  </Link>
+                      <button type="button" onClick={() => openHistory(row.id)} className="text-[12px] font-medium text-adm-accent hover:underline">
+                        History
+                      </button>
+                    </div>
+                  </div>
                 </td>
+                <td className="px-3 py-3 text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(row.pricePaise)}</td>
                 <td className="px-3 py-2.5">{editors(row)}</td>
                 <td className="px-3 py-3 text-right font-medium tabular-nums">{total(row)}</td>
                 <td className="hidden px-3 py-3 text-right text-adm-ink-soft tabular-nums lg:table-cell">{row.sold7dTotal}</td>
@@ -227,17 +258,21 @@ export function InventoryTable({ rows, threshold, emptyAction }: { rows: Invento
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium">{row.name}</span>
                 <span className="block text-[12px] text-adm-ink-faint">
-                  {total(row)} in stock · {row.sold7dTotal} sold this week · lasts <Cover days={row.coverDays} />
+                  {formatMoney(row.pricePaise)} · {total(row)} in stock · {row.sold7dTotal} sold this week · lasts <Cover days={row.coverDays} />
                 </span>
               </span>
             </Link>
+            <button type="button" onClick={() => openHistory(row.id)} className="self-start text-[12px] font-medium text-adm-accent hover:underline">
+              History
+            </button>
             {editors(row)}
           </li>
         ))}
       </ul>
 
       {changes.length > 0 || error ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
+        <AdminPortal>
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[80] flex justify-center px-4">
           <div
             role="region"
             aria-label="Unsaved stock changes"
@@ -258,8 +293,9 @@ export function InventoryTable({ rows, threshold, emptyAction }: { rows: Invento
             </button>
           </div>
         </div>
+        </AdminPortal>
       ) : null}
-      {toast}
+      <AdminPortal>{toast}</AdminPortal>
     </>
   );
 }
