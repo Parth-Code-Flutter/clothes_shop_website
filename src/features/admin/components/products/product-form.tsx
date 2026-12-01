@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
-import { CheckCircle2, ExternalLink, ImagePlus, Info, Loader2, Star, TriangleAlert } from "lucide-react";
-import type { ProductStatus } from "@/features/admin/data/products";
+import { CheckCircle2, ExternalLink, ImagePlus, Info, Loader2, Plus, Star, TriangleAlert } from "lucide-react";
+import type { ProductDetailOptions, ProductStatus } from "@/features/admin/data/products";
 import { saveProductAction, type ProductFormState } from "@/features/admin/products/actions";
 import { Card, Field, buttonClass, inputClass } from "@/features/admin/components/ui";
 import { formatMoney } from "@/features/admin/lib/format";
@@ -37,9 +37,20 @@ type Category = { id: string; name: string; sizes: string[] };
 
 const STATUS_OPTIONS: { value: ProductStatus; label: string; hint: string }[] = [
   { value: "active", label: "Active", hint: "Visible and available to buy" },
-  { value: "draft", label: "Draft", hint: "Hidden while you finish it" },
-  { value: "archived", label: "Archived", hint: "Hidden, kept for records" },
+  { value: "archived", label: "Inactive", hint: "Hidden from the shop" },
 ];
+
+const DETAIL_FIELDS = [
+  ["color", "Colour"],
+  ["fit", "Fit"],
+  ["fabric", "Fabric"],
+  ["pattern", "Pattern"],
+  ["occasion", "Occasion"],
+] as const;
+
+function presented(initial: ProductFormValues): ProductFormValues {
+  return { ...initial, status: !initial.id || initial.status === "active" ? "active" : "archived" };
+}
 
 function slugify(value: string) {
   return value
@@ -55,11 +66,23 @@ function toPaise(value: string) {
   return value.trim() && Number.isFinite(amount) ? Math.round(amount * 100) : null;
 }
 
-export function ProductForm({ initial, categories, threshold }: { initial: ProductFormValues; categories: Category[]; threshold: number }) {
+export function ProductForm({
+  initial,
+  categories,
+  detailOptions,
+}: {
+  initial: ProductFormValues;
+  categories: Category[];
+  detailOptions: ProductDetailOptions;
+}) {
   const uid = useId();
-  const [values, setValues] = useState(initial);
-  const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
-  const [slugTouched, setSlugTouched] = useState(Boolean(initial.id));
+  const starting = presented(initial);
+  const [values, setValues] = useState(starting);
+  const [baseline, setBaseline] = useState(() => JSON.stringify(starting));
+  const [extraCategories, setExtraCategories] = useState<Category[]>([]);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [categoryDraft, setCategoryDraft] = useState("");
+  const [slugTouched] = useState(Boolean(initial.id));
   const valuesRef = useRef(values);
 
   useEffect(() => {
@@ -74,7 +97,8 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
 
   const dirty = JSON.stringify(values) !== baseline;
   const errors = state.status === "error" ? (state.fieldErrors ?? {}) : {};
-  const category = categories.find((entry) => entry.id === values.categoryId);
+  const allCategories = [...categories, ...extraCategories.filter((entry) => !categories.some((known) => known.id === entry.id))];
+  const category = allCategories.find((entry) => entry.id === values.categoryId);
   const isNew = !initial.id;
 
   const set = <K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => setValues((current) => ({ ...current, [key]: value }));
@@ -84,7 +108,22 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
   const pricePaise = toPaise(values.price);
   const mrpPaise = toPaise(values.mrp);
   const saving = pricePaise && mrpPaise && mrpPaise > pricePaise ? mrpPaise - pricePaise : 0;
-  const stockTotal = Object.values(values.stock).reduce((total, left) => total + (Number.parseInt(left, 10) || 0), 0);
+
+  const addCategory = () => {
+    const name = categoryDraft.trim();
+    const id = slugify(name);
+    if (!name || !id) return;
+    const existing = allCategories.find((entry) => entry.id === id || entry.name.toLowerCase() === name.toLowerCase());
+    const created = existing ?? { id, name, sizes: ["S", "M", "L", "XL"] };
+    if (!existing) setExtraCategories((current) => [...current, created]);
+    setValues((current) => ({
+      ...current,
+      categoryId: created.id,
+      stock: Object.fromEntries(created.sizes.map((size) => [size, current.stock[size] ?? "0"])),
+    }));
+    setCategoryDraft("");
+    setAddingCategory(false);
+  };
 
   return (
     <form
@@ -97,6 +136,12 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
       noValidate
     >
       <input type="hidden" name="id" value={values.id ?? ""} />
+      <input type="hidden" name="slug" value={values.slug} />
+      <input type="hidden" name="sku" value={values.sku} />
+      {extraCategories.some((entry) => entry.id === values.categoryId) ? <input type="hidden" name="categoryName" value={category?.name ?? ""} /> : null}
+      {Object.entries(values.stock).map(([size, left]) => (
+        <input key={size} type="hidden" name={`stock.${size}`} value={left} />
+      ))}
 
       <div className="adm-rise sticky top-16 z-30 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-adm-line bg-adm-canvas/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
@@ -157,7 +202,7 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
         <div className="flex min-w-0 flex-col gap-6">
           <Card title="Basics" description="What shoppers read on the product page.">
             <div className="flex flex-col gap-4">
-              <Field label="Product name" htmlFor={field("name")} error={errors.name}>
+              <Field label="Product name" htmlFor={field("name")} error={errors.name ?? errors.slug}>
                 <input
                   id={field("name")}
                   name="name"
@@ -244,7 +289,7 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
                   />
                 </div>
               </Field>
-              <Field label="Compare-at price" htmlFor={field("mrp")} error={errors.mrp} hint="Optional. Shown struck through to signal an offer.">
+              <Field label="Discount" htmlFor={field("mrp")} error={errors.mrp} hint="Optional. The price before the discount, shown struck through.">
                 <div className="relative">
                   <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[13.5px] text-adm-ink-faint">₹</span>
                   <input
@@ -266,83 +311,24 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
             ) : null}
           </Card>
 
-          <Card
-            title="Inventory"
-            description={category ? `Stock for each ${category.name.toLowerCase()} size` : "Choose a category to set sizes"}
-            action={<span className="pt-0.5 text-[12.5px] text-adm-ink-soft tabular-nums">{stockTotal} units</span>}
-          >
-            <Field label="SKU" htmlFor={field("sku")} error={errors.sku} hint="Your internal code for this product." className="sm:max-w-xs">
-              <input
-                id={field("sku")}
-                name="sku"
-                value={values.sku}
-                onChange={(event) => set("sku", event.target.value.toUpperCase())}
-                className={cn(inputClass, "font-mono text-[13px] uppercase")}
-                {...invalid("sku")}
-              />
-            </Field>
-            {category ? (
-              <div className="mt-5">
-                <p className="text-[12.5px] font-medium text-adm-ink">Stock by size</p>
-                <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {category.sizes.map((size) => {
-                    const left = Number.parseInt(values.stock[size] ?? "0", 10) || 0;
-                    const tone = left === 0 ? "out" : left <= threshold ? "low" : "ok";
-                    return (
-                      <label
-                        key={size}
-                        className={cn(
-                          "flex flex-col gap-2 rounded-xl border p-3 transition-colors focus-within:border-adm-accent",
-                          tone === "out" ? "border-adm-danger/30 bg-adm-danger-soft/50" : tone === "low" ? "border-adm-warning/30 bg-adm-warning-soft/50" : "border-adm-line",
-                        )}
-                      >
-                        <span className="flex items-center justify-between">
-                          <span className="text-[13px] font-semibold">{size}</span>
-                          <span
-                            className={cn(
-                              "text-[11px] font-medium",
-                              tone === "out" ? "text-adm-danger" : tone === "low" ? "text-adm-warning" : "text-adm-success",
-                            )}
-                          >
-                            {tone === "out" ? "Sold out" : tone === "low" ? "Low" : "In stock"}
-                          </span>
-                        </span>
-                        <input
-                          name={`stock.${size}`}
-                          type="number"
-                          min={0}
-                          step={1}
-                          inputMode="numeric"
-                          aria-label={`Stock for size ${size}`}
-                          value={values.stock[size] ?? "0"}
-                          onChange={(event) => setValues((current) => ({ ...current, stock: { ...current.stock, [size]: event.target.value } }))}
-                          className={cn(inputClass, "h-8 bg-adm-surface tabular-nums")}
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-                {errors.stock ? <p className="mt-2 text-[12px] text-adm-danger">{errors.stock}</p> : null}
-                <p className="mt-2 text-[12px] text-adm-ink-faint">Sizes with {threshold} or fewer left are flagged on the dashboard.</p>
-              </div>
-            ) : null}
-          </Card>
-
           <Card title="Product details" description="Shown in the specification list on the product page.">
             <div className="grid gap-4 sm:grid-cols-2">
-              {(
-                [
-                  ["color", "Colour", "e.g. Mustard"],
-                  ["fit", "Fit", "e.g. Oversized fit"],
-                  ["fabric", "Fabric", "e.g. Soft cotton"],
-                  ["pattern", "Pattern", "e.g. Graphic print"],
-                  ["occasion", "Occasion", "e.g. Everyday / streetwear"],
-                ] as const
-              ).map(([key, label, placeholder]) => (
-                <Field key={key} label={label} htmlFor={field(key)}>
-                  <input id={field(key)} name={key} value={values[key]} onChange={(event) => set(key, event.target.value)} placeholder={placeholder} className={inputClass} />
-                </Field>
-              ))}
+              {DETAIL_FIELDS.map(([key, label]) => {
+                const current = values[key];
+                const options = current && !detailOptions[key].includes(current) ? [current, ...detailOptions[key]] : detailOptions[key];
+                return (
+                  <Field key={key} label={label} htmlFor={field(key)}>
+                    <select id={field(key)} name={key} value={current} onChange={(event) => set(key, event.target.value)} className={cn(inputClass, "cursor-pointer")}>
+                      <option value="">Choose</option>
+                      {options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                );
+              })}
               <Field label="Care instructions" htmlFor={field("care")} className="sm:col-span-2">
                 <textarea
                   id={field("care")}
@@ -399,13 +385,13 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
 
           <Card title="Organisation">
             <div className="flex flex-col gap-4">
-              <Field label="Category" htmlFor={field("categoryId")} error={errors.categoryId} hint="Sets the size range for stock.">
+              <Field label="Category" htmlFor={field("categoryId")} error={errors.categoryId} hint="Groups this product in the shop.">
                 <select
                   id={field("categoryId")}
                   name="categoryId"
                   value={values.categoryId}
                   onChange={(event) => {
-                    const next = categories.find((entry) => entry.id === event.target.value);
+                    const next = allCategories.find((entry) => entry.id === event.target.value);
                     setValues((current) => ({
                       ...current,
                       categoryId: event.target.value,
@@ -416,29 +402,38 @@ export function ProductForm({ initial, categories, threshold }: { initial: Produ
                   {...invalid("categoryId")}
                 >
                   <option value="">Choose a category</option>
-                  {categories.map((entry) => (
+                  {allCategories.map((entry) => (
                     <option key={entry.id} value={entry.id}>
                       {entry.name}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Product URL" htmlFor={field("slug")} error={errors.slug}>
-                <div className="flex overflow-hidden rounded-lg border border-adm-line focus-within:border-adm-accent focus-within:ring-3 focus-within:ring-adm-accent/15">
-                  <span className="flex items-center border-r border-adm-line bg-adm-surface-muted px-2.5 text-[12.5px] text-adm-ink-faint">/product/</span>
+              {addingCategory ? (
+                <div className="flex items-center gap-2">
                   <input
-                    id={field("slug")}
-                    name="slug"
-                    value={values.slug}
-                    onChange={(event) => {
-                      setSlugTouched(true);
-                      set("slug", event.target.value.toLowerCase().replace(/\s+/g, "-"));
+                    value={categoryDraft}
+                    onChange={(event) => setCategoryDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addCategory();
+                      }
                     }}
-                    className="h-9 min-w-0 flex-1 bg-adm-surface px-2.5 text-[13px] text-adm-ink outline-none"
-                    {...invalid("slug")}
+                    placeholder="New category name"
+                    aria-label="New category name"
+                    className={inputClass}
                   />
+                  <button type="button" onClick={addCategory} className={buttonClass.primary}>
+                    Add
+                  </button>
                 </div>
-              </Field>
+              ) : (
+                <button type="button" onClick={() => setAddingCategory(true)} className={cn(buttonClass.secondary, "self-start")}>
+                  <Plus className="size-4" strokeWidth={2} aria-hidden="true" />
+                  Add category
+                </button>
+              )}
             </div>
           </Card>
 

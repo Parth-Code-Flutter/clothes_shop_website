@@ -135,6 +135,28 @@ export function getProductCategories() {
   }));
 }
 
+export type ProductDetailOptions = {
+  color: string[];
+  fit: string[];
+  fabric: string[];
+  pattern: string[];
+  occasion: string[];
+};
+
+/** Distinct specification values already used in the catalogue, for the product form dropdowns. */
+export function getProductDetailOptions(): ProductDetailOptions {
+  const products = getAdminProducts();
+  const unique = (pick: (product: AdminProduct) => string) =>
+    [...new Set(products.map((product) => pick(product).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return {
+    color: unique((product) => product.color),
+    fit: unique((product) => product.fit),
+    fabric: unique((product) => product.fabric),
+    pattern: unique((product) => product.pattern),
+    occasion: unique((product) => product.occasion),
+  };
+}
+
 /** Every size that is running low or sold out, for alerts and the dashboard. */
 export function getLowStockSizes() {
   return getAdminProducts()

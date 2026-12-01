@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth/dal";
-import { LOW_STOCK_THRESHOLD, getAdminProduct, getProductCategories, toProductFormValues } from "@/features/admin/data/products";
+import { getAdminProduct, getProductCategories, getProductDetailOptions, toProductFormValues } from "@/features/admin/data/products";
 import { ProductForm } from "@/features/admin/components/products/product-form";
 
 export async function generateMetadata({ params }: PageProps<"/admin/products/[id]">): Promise<Metadata> {
@@ -16,7 +16,7 @@ export default async function EditProductPage({ params }: PageProps<"/admin/prod
 
   return (
     <div className="mx-auto w-full max-w-[1200px] -mt-6 sm:-mt-8 lg:-mt-10">
-      <ProductForm initial={toProductFormValues(product)} categories={getProductCategories()} threshold={LOW_STOCK_THRESHOLD} />
+      <ProductForm initial={toProductFormValues(product)} categories={getProductCategories()} detailOptions={getProductDetailOptions()} />
     </div>
   );
 }

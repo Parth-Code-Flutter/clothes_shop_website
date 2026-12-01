@@ -40,7 +40,12 @@ export async function saveProductAction(_previous: ProductFormState, formData: F
   if (!SLUG_PATTERN.test(slug)) errors.slug = "Use lowercase letters, numbers and single hyphens.";
   else if (getAdminProducts().some((product) => product.slug === slug && product.id !== id)) errors.slug = "Another product already uses this URL.";
 
-  const category = getProductCategories().find((entry) => entry.id === text("categoryId"));
+  const categoryId = text("categoryId", 80);
+  const categoryName = text("categoryName", 80);
+  const knownCategory = getProductCategories().find((entry) => entry.id === categoryId);
+  const category =
+    knownCategory ??
+    (categoryName && SLUG_PATTERN.test(categoryId) ? { id: categoryId, name: categoryName, sizes: ["S", "M", "L", "XL"] } : undefined);
   if (!category) errors.categoryId = "Choose a category.";
 
   const status = text("status") as ProductStatus;
@@ -52,10 +57,14 @@ export async function saveProductAction(_previous: ProductFormState, formData: F
   const mrpText = text("mrp");
   const mrpPaise = mrpText ? toPaise(mrpText) : undefined;
   if (mrpPaise !== undefined && (!Number.isFinite(mrpPaise) || mrpPaise <= pricePaise)) {
-    errors.mrp = "Compare-at price must be higher than the selling price.";
+    errors.mrp = "Discount must be higher than the selling price.";
   }
 
-  const sku = text("sku", 40).toUpperCase();
+  let sku = text("sku", 40).toUpperCase();
+  if (!sku && category) {
+    const prefix = category.id.replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "ITEM";
+    sku = `HB-${prefix}-${slug.replace(/-/g, "").slice(0, 10).toUpperCase()}`.slice(0, 40);
+  }
   if (!sku) errors.sku = "Add a SKU so this item can be tracked.";
   else if (getAdminProducts().some((product) => product.sku === sku && product.id !== id)) errors.sku = "Another product already uses this SKU.";
 
