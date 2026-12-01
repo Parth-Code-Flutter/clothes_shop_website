@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
@@ -8,10 +7,18 @@ import { requireAdmin } from "@/features/admin/auth/dal";
 import { getCustomer } from "@/features/admin/data/customers";
 import { CustomerMarketing, CustomerNotes } from "@/features/admin/components/customers/customer-panels";
 import { CustomerAvatar, SegmentBadge } from "@/features/admin/components/customers/customers-table";
-import { OrderStatusBadge } from "@/features/admin/components/orders/order-badges";
 import { Card, PageHeader, TILE_CLASS, buttonClass } from "@/features/admin/components/ui";
 import { formatDate, formatMoney, formatRelative } from "@/features/admin/lib/format";
+import { PAYMENT_STATUS_META, type PaymentMethod, type PaymentStatus } from "@/features/admin/lib/order-status";
+import { ordersHref } from "@/features/admin/lib/orders-url";
 import { cn } from "@/lib/utils";
+
+const PAYMENT_METHODS: PaymentMethod[] = ["UPI", "Card", "COD", "Net banking"];
+const PAYMENT_STATUSES: PaymentStatus[] = ["paid", "pending", "refunded"];
+
+function paymentMethodLabel(method: PaymentMethod) {
+  return method === "COD" ? "Cash on delivery" : method;
+}
 
 export async function generateMetadata({ params }: PageProps<"/admin/customers/[id]">): Promise<Metadata> {
   const customer = getCustomer((await params).id);
@@ -31,6 +38,23 @@ export default async function CustomerPage({ params }: PageProps<"/admin/custome
     { label: "Average order", value: formatMoney(customer.avgOrderPaise) },
     { label: "Last order", value: formatRelative(customer.lastOrderAt, now) },
   ];
+  const payments = PAYMENT_STATUSES.map((status) => ({
+    status,
+    label: PAYMENT_STATUS_META[status].label,
+    className: PAYMENT_STATUS_META[status].className,
+    totalPaise: customer.orders.filter((order) => order.payment.status === status).reduce((total, order) => total + order.totalPaise, 0),
+    count: customer.orders.filter((order) => order.payment.status === status).length,
+  })).filter((entry) => entry.count > 0);
+  const methods = PAYMENT_METHODS.map((method) => {
+    const matching = customer.orders.filter((order) => order.payment.method === method);
+    return {
+      method,
+      label: paymentMethodLabel(method),
+      count: matching.length,
+      totalPaise: matching.reduce((total, order) => total + order.totalPaise, 0),
+    };
+  }).filter((entry) => entry.count > 0);
+  const customerOrdersHref = ordersHref({ q: "", view: "all", payment: "", sort: "newest", page: 1 }, { q: customer.email });
   const profile = [
     { label: "Usual size", value: customer.profile.topSize ?? "—" },
     { label: "Favourite category", value: customer.profile.topCategory ?? "—" },
@@ -78,32 +102,38 @@ export default async function CustomerPage({ params }: PageProps<"/admin/custome
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="flex flex-col gap-6 lg:col-span-8">
-          <Card title="Orders" description={`${customer.ordersCount} order${customer.ordersCount === 1 ? "" : "s"}, newest first`}>
-            <ul className="-mx-5 -mt-2 -mb-5 divide-y divide-adm-line border-t border-adm-line">
-              {customer.orders.map((order) => {
-                const units = order.items.reduce((total, item) => total + item.quantity, 0);
-                return (
-                  <li key={order.id}>
-                    <Link href={`/admin/orders/${order.id}`} className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-adm-surface-muted/50">
-                      <span className="flex shrink-0 -space-x-3">
-                        {order.items.slice(0, 2).map((item, index) => (
-                          <span key={`${item.productId}-${index}`} className="relative size-10 overflow-hidden rounded-lg border-2 border-adm-surface bg-adm-surface-muted">
-                            <Image src={item.image} alt="" fill sizes="40px" className="object-cover" />
-                          </span>
-                        ))}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13.5px] font-medium text-adm-ink tabular-nums group-hover:text-adm-accent">{order.number}</span>
-                        <span className="block truncate text-[12px] text-adm-ink-faint">
-                          {formatRelative(order.placedAt, now)} · {units} item{units === 1 ? "" : "s"} · {order.items[0].name}
-                        </span>
-                      </span>
-                      <OrderStatusBadge status={order.status} className="hidden sm:inline-flex" />
-                      <span className="w-20 text-right text-[13.5px] font-medium tabular-nums">{formatMoney(order.totalPaise)}</span>
-                    </Link>
-                  </li>
-                );
-              })}
+          <Card
+            title="Payment"
+            description={`${customer.ordersCount} order${customer.ordersCount === 1 ? "" : "s"} · prefers ${paymentMethodLabel(customer.profile.preferredPayment)}`}
+            action={
+              <Link href={customerOrdersHref} className={buttonClass.secondary}>
+                View all orders
+              </Link>
+            }
+          >
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {payments.map((entry) => (
+                <div key={entry.status}>
+                  <dt className={cn("text-[12.5px]", entry.className)}>{entry.label}</dt>
+                  <dd className="mt-1 text-[18px] leading-tight font-semibold tracking-[-0.02em] tabular-nums">{formatMoney(entry.totalPaise)}</dd>
+                  <dd className="mt-0.5 text-[12px] text-adm-ink-faint">
+                    {entry.count} order{entry.count === 1 ? "" : "s"}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <ul className="-mx-5 mt-4 -mb-5 divide-y divide-adm-line border-t border-adm-line">
+              {methods.map((entry) => (
+                <li key={entry.method} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
+                  <span>
+                    <span className="font-medium text-adm-ink">{entry.label}</span>
+                    <span className="mt-0.5 block text-[12px] text-adm-ink-faint">
+                      {entry.count} order{entry.count === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <span className="font-medium tabular-nums">{formatMoney(entry.totalPaise)}</span>
+                </li>
+              ))}
             </ul>
           </Card>
 
